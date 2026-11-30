@@ -142,6 +142,7 @@ def test_dynamic_struct_alignment(test_context):
         count = array_type._shape[0] or 3
         array = array_type([values] * count, _context=test_context)
         restored = array_type._from_buffer(array._buffer, array._offset)
+        assert isinstance(restored._offsets, np.ndarray)
         for item in restored:
             assert item._offset % 8 == 0
             assert item.values._offset % 8 == 0
@@ -216,12 +217,33 @@ def test_compact_struct_generated_accessors(test_context):
         bytes = xo.UInt8[3]
         tail = xo.UInt8
 
-    test_context.add_kernels(kernels=CompactKernel._gen_kernels())
+    source = """
+    /*gpukern*/ void check_compact_accessors(
+            CompactKernel obj, /*gpuglmem*/ int64_t* result) {
+        result[0] = CompactKernel_get_b(obj);
+        result[1] = CompactKernel_get_bytes(obj, 2);
+        CompactKernel_set_tail(obj, 7);
+    }
+    """
+    test_context.add_kernels(
+        sources=[source],
+        kernels={
+            "check_compact_accessors": xo.Kernel(
+                args=[
+                    xo.Arg(CompactKernel, name="obj"),
+                    xo.Arg(xo.Int64, pointer=True, name="result"),
+                ],
+                n_threads=1,
+            ),
+        },
+    )
     obj = CompactKernel(
         a=1, b=2, bytes=[3, 4, 5], tail=6, _context=test_context
     )
     assert CompactKernel._size == 8
-    assert test_context.kernels.CompactKernel_get_b(obj=obj) == 2
-    assert test_context.kernels.CompactKernel_get_bytes(obj=obj, i0=2) == 5
-    test_context.kernels.CompactKernel_set_tail(obj=obj, value=7)
+    result = test_context.zeros(2, dtype=np.int64)
+    test_context.kernels.check_compact_accessors(obj=obj, result=result)
+    np.testing.assert_array_equal(
+        test_context.nparray_from_context_array(result), [2, 5]
+    )
     assert obj.tail == 7

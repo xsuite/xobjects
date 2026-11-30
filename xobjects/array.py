@@ -450,7 +450,11 @@ class Array(metaclass=MetaArray):
             shape = cls._shape
         if not cls._is_static_type:
             items = np.prod(shape)
-            self._offsets = Int64._array_from_buffer(buffer, coffset, items)
+            # Offsets are host metadata, also when the payload lives on a GPU.
+            # Device scalars must not become offsets used to slice the byte buffer.
+            self._offsets = buffer.context.nparray_from_context_array(
+                Int64._array_from_buffer(buffer, coffset, items)
+            )
         return self
 
     @classmethod

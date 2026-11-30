@@ -281,6 +281,10 @@ class ContextPyopencl(XContext):
         Returns:
             pyopencl.array.Array:The same array copied to the device.
         """
+        # PyOpenCL requires contiguous host input, including for column views
+        # and reversed slices. Preserve already contiguous C/F layouts.
+        if not (arr.flags.c_contiguous or arr.flags.f_contiguous):
+            arr = np.ascontiguousarray(arr)
         dev_arr = cla.to_device(self.queue, arr)
         return dev_arr
 

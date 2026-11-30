@@ -17,6 +17,30 @@ def test_type(test_context):
 
 
 @for_all_test_contexts
+@pytest.mark.parametrize(
+    "layout",
+    ["column", "reversed_column", "strided_matrix", "C", "F", "scalar"],
+)
+def test_nparray_to_context_array_layout(test_context, layout):
+    base = np.arange(24, dtype=np.float64).reshape(6, 4)
+    values = {
+        "column": base[:, 0],
+        "reversed_column": base[::-1, 0],
+        "strided_matrix": base[::2, ::2],
+        "C": base,
+        "F": np.asfortranarray(base),
+        "scalar": np.array(3.0),
+    }[layout]
+
+    transferred = test_context.nparray_to_context_array(values)
+    restored = test_context.nparray_from_context_array(transferred)
+
+    assert restored.shape == values.shape
+    assert restored.dtype == values.dtype
+    np.testing.assert_array_equal(restored, values)
+
+
+@for_all_test_contexts
 def test_ffts(test_context):
     if "Pyopencl" in str(test_context):
         try:

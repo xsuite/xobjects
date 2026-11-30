@@ -281,6 +281,10 @@ class ContextPyopencl(XContext):
         Returns:
             pyopencl.array.Array:The same array copied to the device.
         """
+        # PyOpenCL requires contiguous host input, including for column views
+        # and reversed slices. Preserve already contiguous C/F layouts.
+        if not (arr.flags.c_contiguous or arr.flags.f_contiguous):
+            arr = np.ascontiguousarray(arr)
         dev_arr = cla.to_device(self.queue, arr)
         return dev_arr
 
@@ -369,9 +373,16 @@ class BufferPyopencl(XBuffer):
         return ContextPyopencl()
 
     def _new_buffer(self, capacity):
-        return cl.Buffer(
+        buffer = cl.Buffer(
             self.context.context, cl.mem_flags.READ_WRITE, capacity
         )
+        # OpenCL buffers are not initialised on allocation. Zero them, like
+        # the CPU and CUDA buffers, so that unused bytes (e.g. padding between
+        # struct fields) do not contain leftover data.
+        cl.enqueue_fill_buffer(
+            self.context.queue, buffer, np.uint8(0), 0, capacity
+        )
+        return buffer
 
     def copy_from(self, source, src_offset, dest_offset, byte_count):
         # Does not pass through cpu if it can
@@ -460,6 +471,9 @@ class BufferPyopencl(XBuffer):
         return self.to_nplike(offset, dtype, shape).get()
 
     def update_from_nplike(self, offset, dest_dtype, arr):
+        if arr.nbytes == 0:
+            # Empty pyopencl arrays have no backing buffer (base_data is None)
+            return
         if arr.dtype != dest_dtype:
             arr = arr.astype(dest_dtype)
         self.update_from_native(offset, arr.base_data, arr.offset, arr.nbytes)

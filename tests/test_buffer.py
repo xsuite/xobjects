@@ -199,3 +199,17 @@ def test_nplike(test_context):
     arr2 = buff.to_nplike(offset, "float64", (2, 3))
     arr3 = test_context.nparray_from_context_array(arr2)
     assert np.all(arr == arr3)
+
+
+@pytest.mark.parametrize(
+    "buffer_class",
+    [xo.context_cpu.BufferNumpy, xo.context_cpu.BufferByteArray],
+)
+def test_cpu_buffer_views(buffer_class):
+    buff = buffer_class(capacity=128)
+    shape = (np.int32(2), np.int32(3))
+    values = np.arange(6.0).reshape(2, 3)
+    view = buff.to_nplike(8, "float64", shape)
+    view[:] = values
+    np.testing.assert_array_equal(buff.to_nplike(8, "float64", shape), values)
+    assert buff.to_nplike(8, "float64", (2, 0)).shape == (2, 0)

@@ -6,6 +6,8 @@
 import ctypes
 import importlib.util
 import logging
+from math import prod
+from operator import index
 import os
 import sysconfig
 import uuid
@@ -856,7 +858,8 @@ class BufferByteArray(XBuffer):
 
     def to_nplike(self, offset, dtype, shape):
         """view in nplike"""
-        count = np.prod(shape)
+        # Python integer products avoid NumPy reduction overhead and overflow.
+        count = prod(map(index, shape))
         return np.frombuffer(
             self.buffer, dtype=dtype, count=count, offset=offset
         ).reshape(*shape)
@@ -908,7 +911,8 @@ class BufferNumpy(XBuffer):
 
     def to_nplike(self, offset, dtype, shape):
         """view in nplike"""
-        count = np.prod(shape)
+        # Python integer products avoid NumPy reduction overhead and overflow.
+        count = prod(map(index, shape))
         # dtype=np.dtype(dtype)
         # return self.buffer[offset:].view(dtype)[:count].reshape(*shape)
         return np.frombuffer(

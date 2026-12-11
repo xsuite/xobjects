@@ -326,9 +326,14 @@ class HybridClass(metaclass=MetaHybridClass):
                 out[ff] = vv.to_dict()
             elif hasattr(vv, "_to_dict"):
                 out[ff] = vv._to_dict()
-            elif np.any(defaults.get(ff) != vv):
-                # Only include those scalar values that are not default.
-                out[ff] = vv
+            else:
+                different = defaults.get(ff) != vv
+                # Scalar comparisons already return a boolean.
+                if not isinstance(different, (bool, np.bool_)):
+                    different = np.any(different)
+                if different:
+                    # Only include values that differ from the default.
+                    out[ff] = vv
 
         return out
 

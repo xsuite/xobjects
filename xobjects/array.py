@@ -4,6 +4,8 @@
 # ########################################### #
 
 import logging
+from math import prod
+from operator import index
 
 import numpy as np
 
@@ -326,6 +328,7 @@ class Array(metaclass=MetaArray):
                 raise ValueError("too many arguments")
             size = cls._size
             shape = cls._shape
+            items = prod(map(index, shape))
             order = cls._order
             strides = cls._strides
             offsets = np.empty(shape, dtype="int64")
@@ -341,7 +344,6 @@ class Array(metaclass=MetaArray):
                 shape = cls._shape
                 order = cls._order
                 strides = cls._strides
-                items = np.prod(shape)
                 value = args[0]
             else:  # complete dimensions
                 if len(args) == 0:
@@ -388,7 +390,9 @@ class Array(metaclass=MetaArray):
                     strides = get_strides(shape, order, cls._itemsize)
                 else:
                     strides = get_strides(shape, order, 8)
-                items = np.prod(shape)
+
+            # Use Python integer arithmetic even for NumPy integer dimensions.
+            items = prod(map(index, shape))
 
             # needs items, order, shape, value
             if cls._is_static_type:
@@ -413,7 +417,7 @@ class Array(metaclass=MetaArray):
         info.size = size
         info.order = order
         info.value = value
-        info.items = np.prod(shape)
+        info.items = items
         return info
 
     @classmethod
@@ -633,7 +637,8 @@ class Array(metaclass=MetaArray):
         return iter_index(self._shape, self._order)
 
     def __len__(self):
-        return np.prod(self._shape)
+        # Avoid NumPy reduction overhead on short integer shape tuples.
+        return prod(map(index, self._shape))
 
     def to_nplike(self):
         shape = self._shape

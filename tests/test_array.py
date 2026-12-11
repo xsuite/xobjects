@@ -138,6 +138,7 @@ def test_array_sshape_stype():
 
     for cls in Array1D, Array2D, Array3D:
         ss = cls()
+        assert len(ss) == np.prod(ss._shape)
         for ii in ss._iter_index():
             assert ss[0] == 0
             ss[ii] = sum(ii) if len(ss._shape) > 1 else ii
@@ -153,12 +154,14 @@ def test_array_dshape_stype():
 
     for cls in Array1, Array2, Array3, Array4:
         ss = cls(3)
+        assert len(ss) == np.prod(ss._shape)
         for ii in ss._iter_index():
             assert ss[0] == 0
             ss[ii] = sum(ii) if len(ss._shape) > 1 else ii
         for ii in ss._iter_index():
             assert ss[ii] == (sum(ii) if len(ss._shape) > 1 else ii)
 
+    assert len(Array1(0)) == 0
     arr = Array1(10)
     arr[3] = 42
     data = arr._buffer.to_nplike(arr._offset, "int64", (12,))

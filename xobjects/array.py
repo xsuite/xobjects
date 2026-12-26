@@ -488,7 +488,8 @@ class Array(metaclass=MetaArray):
             if not isinstance(value, buffer.context.nplike_array_type):
                 value = buffer.context.nparray_to_context_array(value)
             buffer.update_from_nplike(coffset, cls._itemtype._dtype, value)
-        elif isinstance(value, cls):
+        # Relative references must be rewritten at their new offsets.
+        elif isinstance(value, cls) and not cls._has_refs:
             if value._size == info.size:
                 buffer.update_from_xbuffer(
                     offset, value._buffer, value._offset, value._size
@@ -514,7 +515,7 @@ class Array(metaclass=MetaArray):
                             info.extra.get(idx),
                         )
         else:  # there is a value for initialization
-            if not hasattr(value, "shape"):  # not nplike
+            if not isinstance(value, Array) and not hasattr(value, "shape"):
                 value = np.asarray(value, dtype=object)
             if cls._is_static_type:
                 ioffset = offset + cls._data_offset

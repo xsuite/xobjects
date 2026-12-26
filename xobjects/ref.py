@@ -155,7 +155,10 @@ class MetaUnionRef(type):
         raise TypeError(f"Invalid id: {typeid}!")
 
     def _from_buffer(cls, buffer, offset=0, container=None):
-        refoffset, typeid = Int64._array_from_buffer(buffer, offset, 2)
+        # Buffer offsets and type IDs are used on the host, even on GPUs.
+        refoffset, typeid = buffer.context.nparray_from_context_array(
+            Int64._array_from_buffer(buffer, offset, 2)
+        )
         if refoffset == NULLVALUE:
             return None
         else:

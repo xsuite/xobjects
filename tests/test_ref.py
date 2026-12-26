@@ -120,6 +120,56 @@ def test_ref_nested():
 
 
 @for_all_test_contexts
+def test_copy_nested_unionref_array_to_another_buffer(test_context):
+    class Drift(xo.Struct):
+        length = xo.Float64
+
+    class Multipole(xo.Struct):
+        knl = xo.Float64[:]
+
+    class Element(xo.UnionRef):
+        _reftypes = (Drift, Multipole)
+
+    class Data(xo.Struct):
+        elements = Element[:]
+
+    class Line(xo.Struct):
+        data = xo.Ref[Data]
+
+    source = Data(
+        elements=[Drift(length=1.7), None, Multipole(knl=[0, 1.2])],
+        _context=test_context,
+    )
+    line = Line(_context=test_context)
+    line.data = source
+
+    copied = line.data.elements
+    assert copied[0].length == 1.7
+    assert copied[1] is None
+    assert copied[2].knl[1] == 1.2
+    copied[0].length = 3.0
+    assert source.elements[0].length == 1.7
+
+
+@for_all_test_contexts
+def test_copy_ref_array_within_buffer(test_context):
+    class Point(xo.Struct):
+        x = xo.Float64
+
+    Refs = xo.Ref[Point][2, 2]
+    point = Point(x=1.0, _context=test_context)
+    refs = Refs(_buffer=point._buffer)
+    refs[0, 1] = point
+    refs[1, 0] = point
+
+    copied = Refs(refs, _buffer=point._buffer)
+    assert copied[0, 0] is None
+    assert copied[0, 1]._offset == point._offset
+    point.x = 2.0
+    assert copied[1, 0].x == 2.0
+
+
+@for_all_test_contexts
 def test_ref_c_api(test_context):
     class MyStruct(xo.Struct):
         a = xo.Float64[:]

@@ -395,12 +395,33 @@ The example shows the contract for trusted C/MSL kernel bodies. By default, each
 owns index `i` of equally sized, contiguous, non-overlapping 1D NumPy arrays.
 Read-only vectors listed in `shared` can have a different size and are visible
 in full to each invocation. Use `xo_int` for signed 64-bit integers. For real
-numbers use `xo_real` with `+`, `-`, `*`, `/`, `<=`, `>=`, and `xo_sqrt`.
-On CPU, `xo_real` is a double with contraction disabled. On Metal it wraps
-the binary64 bits and overloads these operations using VF64. Use the supplied
-constants `XO_ZERO`, `XO_ONE`, and `XO_TWO`, `xo_from_index` for non-negative
-integers, or binary64 parameters for other constants.
-Avoid float literals and casts to or from the representation.
+numbers use `xo_real` and ordinary arithmetic, comparisons, and compound
+assignments (`+=`, `-=`, `*=`, `/=`). On CPU, `xo_real` is a double with
+contraction disabled. On Metal it wraps the binary64 bits and overloads
+these operations using VF64. Use `XO_ZERO`, `XO_ONE`, `XO_TWO`,
+`xo_from_index` for non-negative integers, or binary64 parameters for
+other constants. Avoid float literals and casts to or from the representation.
+
+Use unqualified function names, for example `x[i] += sin(phase[i])`.
+All real arguments must be `xo_real`. The second argument of `ldexp` and
+`scalbn` is an integer.
+
+| Group | Functions available in a Metal map |
+| --- | --- |
+| Arithmetic | `sqrt`, `fma`, `fabs`, `copysign`, `fmin`, `fmax`, `hypot`, `fmod`, `remainder`, `ldexp`, `scalbn` |
+| Tests and rounding | `isfinite`, `isinf`, `isnan`, `signbit`, `ceil`, `floor`, `round`, `trunc`, `rint`, `nearbyint` |
+| Trigonometry | `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2` |
+| Powers and logarithms | `pow`, `exp`, `exp2`, `expm1`, `log`, `log2`, `log10`, `log1p` |
+| Hyperbolic and error functions | `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `erf`, `erfc` |
+
+Both halves of a map evaluate the same transcendental approximations from
+[the maths headers](xobjects/headers/metal/). Metal uses overloads. The
+generated C code redirects these names only within the map and its preamble.
+Ordinary CPU kernels continue to use the platform maths library. The shared
+functions assume round-to-nearest, ties-to-even. They do not promise correct
+rounding, identical results to the platform library, or support for `errno`
+and floating-point exceptions. Domain errors can produce different NaN bits
+on the two devices, which the strict verifier will report.
 
 `preamble` accepts declarations and includes shared by the two targets.
 For Metal, the host C++ preprocessor resolves project headers from
@@ -438,5 +459,5 @@ SHA-256 digests of the licence and both shader files. VF64-metal is
 BSD-3-Clause and includes Berkeley SoftFloat code. Preserve their copyright,
 licence, and disclaimer notices if redistributing source or binaries.
 For local hardware tests set `XOBJECTS_VF64_PATH` to the checkout root and run
-`python -m pytest -q tests/test_context_metal.py`. The same path is used by
+`python -m pytest -q tests/test_context_metal.py tests/test_metal_math.py`. The same path is used by
 the context string `ContextMetal:12,0.3`. There are no automatic downloads.

@@ -23,7 +23,35 @@ inline bool operator<=(xo_real a, xo_real b) {
     return soft_less64_status(a.bits, b.bits, true, true, flags);
 }
 inline bool operator>=(xo_real a, xo_real b) { return b <= a; }
-inline xo_real xo_sqrt(xo_real a) { return {soft_sqrt64(a.bits)}; }
+inline bool operator<(xo_real a, xo_real b) {
+    uint flags = 0;
+    return soft_less64_status(a.bits, b.bits, false, true, flags);
+}
+inline bool operator>(xo_real a, xo_real b) { return b < a; }
+inline bool operator==(xo_real a, xo_real b) {
+    uint flags = 0;
+    return soft_equal64_status(a.bits, b.bits, false, flags);
+}
+inline bool operator!=(xo_real a, xo_real b) { return !(a == b); }
+inline xo_real operator+(xo_real a) { return a; }
+
+// Each thread owns its output slots. Support both local temporaries and
+// in-place updates of the device arrays passed to a map.
+#define XO_COMPOUND(space, op)                                          \
+    inline space xo_real& operator op##=(space xo_real& a, xo_real b) {  \
+        a = a op b;                                                     \
+        return a;                                                       \
+    }
+XO_COMPOUND(thread, +)
+XO_COMPOUND(thread, -)
+XO_COMPOUND(thread, *)
+XO_COMPOUND(thread, /)
+XO_COMPOUND(device, +)
+XO_COMPOUND(device, -)
+XO_COMPOUND(device, *)
+XO_COMPOUND(device, /)
+#undef XO_COMPOUND
+
 inline xo_real xo_from_index(ulong n) {
     uint flags = 0;
     return {soft_uint_to_f64_status(n, false, soft_round_near_even, flags)};
@@ -37,7 +65,12 @@ typedef int64_t xo_int;
 #define XO_ZERO 0.0
 #define XO_ONE 1.0
 #define XO_TWO 2.0
-#define xo_sqrt sqrt
 #define xo_from_index(n) ((double)(n))
 #endif
+
+#include "metal/basic.h"
+#include "metal/exponential.h"
+#include "metal/trigonometric.h"
+#include "metal/special.h"
+#include "metal/functions.h"
 #endif

@@ -206,7 +206,7 @@ def test_metal_shared_header_and_blocks(tmp_path, threads):
         #else
         #define INLINE static inline
         #endif
-        INLINE xo_real step(xo_real x) { return xo_sqrt(x + XO_ONE); }
+        INLINE xo_real step(xo_real x) { return sqrt(x + XO_ONE); }
         """)
     args = [xo.Arg(xo.Float64, pointer=True, name="x")]
     kernel = ctx.add_metal_kernel(

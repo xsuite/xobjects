@@ -14,7 +14,7 @@ from .context import Arg, Kernel
 from .context_cpu import ContextCpu
 from .scalar import Float64, Int64
 
-_REAL_HEADER = Path(__file__).parent / "headers" / "metal_real.h"
+_HEADER_DIR = Path(__file__).resolve().parent / "headers"
 
 
 def _preprocess_metal(source, include_dirs):
@@ -179,20 +179,17 @@ class _MetalKernel:
             decl = f"{'const ' if arg.const else ''}{kind} *{arg.name}"
             cpu_args.append(decl)
             metal_args.append(f"device {decl} [[buffer({j})]]")
-        scalar = _REAL_HEADER.read_text(encoding="utf8")
+        include_dirs = (_HEADER_DIR, *include_dirs)
         self.metal_source = f"""
 #define XO_CONTEXT_METAL 1
-{scalar}
+#include "metal_real.h"
 {preamble}
 kernel void xo_map({', '.join(metal_args)}, uint i [[thread_position_in_grid]]) {{
     const xo_int xo_end = (xo_int)i + 1;
 {body}
 }}
 """
-        if preamble:
-            self.metal_source = _preprocess_metal(
-                self.metal_source, include_dirs
-            )
+        self.metal_source = _preprocess_metal(self.metal_source, include_dirs)
         parallel = ""
         if context.openmp_enabled and block_size > 1:
             parallel = "#pragma omp parallel for schedule(dynamic, 1)"
@@ -204,7 +201,7 @@ kernel void xo_map({', '.join(metal_args)}, uint i [[thread_position_in_grid]]) 
     #pragma omp parallel for schedule(dynamic, chunk)
 """
         cpu_source = f"""
-{scalar}
+#include "metal_real.h"
 {preamble}
 void xo_map_cpu(int64_t xo_start, int64_t xo_stop, {', '.join(cpu_args)}) {{
     {parallel}
@@ -214,6 +211,7 @@ void xo_map_cpu(int64_t xo_start, int64_t xo_stop, {', '.join(cpu_args)}) {{
         {body}
     }}
 }}
+#include "metal/end_math.h"
 """
         desc = Kernel(
             args=[

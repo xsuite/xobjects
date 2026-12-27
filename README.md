@@ -373,3 +373,61 @@ cpu_item.move(_buffer=xo.context_default.new_buffer())
 Objects with references have stricter rules because references are buffer-local.
 When using `Ref` or `UnionRef`, keep the referencing object and the referenced
 object in the same buffer.
+
+## Experimental ContextMetal on Apple Silicon
+
+`ContextMetal` extends `ContextCpu`. Buffers remain NumPy-backed. Ordinary
+Xobjects C kernels and FFTs run on the CPU. Only an explicitly registered
+`add_metal_kernel` map can use the GPU. There is no C-to-Metal translator.
+An Xtrack installation needs its own adapter to offload tracking.
+
+Run the standalone example from the Xobjects checkout. The first command
+requires only the usual CPU build environment. The second requires native
+arm64 Python, macOS with Xcode command line tools, a Metal device, and a
+working OpenMP compiler. Use `--threads 0` for a serial CPU worker.
+
+```sh
+python examples/metal.py
+python examples/metal.py --fetch --threads 12 --fraction 0.3
+```
+
+The example shows the contract for trusted C/MSL kernel bodies. Each invocation
+owns index `i` of equally sized, contiguous, non-overlapping 1D NumPy arrays.
+Read-only vectors listed in `shared` can have a different size and are visible
+in full to each invocation. Use `xo_int` for signed 64-bit integers. For real
+numbers use `xo_real` with `XO_ADD`, `XO_SUB`, `XO_MUL`, `XO_DIV`, `XO_SQRT`,
+`XO_NEG`, `XO_LE`, `XO_ZERO`, `XO_ONE`, and `XO_TWO`. Never apply native
+arithmetic operators to `xo_real` or use single-precision literals. The CPU
+uses double with contraction disabled. Metal uses integer software binary64.
+The caller is responsible for respecting the map contract and array bounds.
+
+- `gpu_fraction=0` runs the map on CPU. With a positive fraction Metal takes
+  a prefix, the CPU takes the suffix, and the call waits for completion.
+  `1` assigns the entire map to Metal. The bridge copies arrays to reusable
+  shared Metal buffers and copies outputs back on every invocation.
+- `gpu_fraction="auto"` estimates the split from separate full-size CPU and
+  GPU timings, including GPU staging. It caches the latest problem size,
+  thread count, and shared parameter values. It cannot predict contention
+  or data-dependent costs. Compare explicit fractions on your own workload.
+- By default `verify=True` recomputes every GPU result on the CPU and checks
+  all bits, including signed zeros and NaN payloads, before updating outputs.
+  A mismatch raises `ArithmeticError`. This is a correctness mode. For timings
+  `verify="once"` checks each split on first use and after size, thread count,
+  or shared parameter changes. Later inputs may differ and are unchecked.
+  A device error propagates. Discard partially updated data after an unchecked
+  failure. There is no retry at lower precision.
+- `last_execution` reports the latest map or explicit adapter fallback.
+  `allow_cpu_fallback=False` rejects fallbacks reported by adapters.
+  Ordinary CPU kernels remain available. Use a fresh context when switching
+  between serial and OpenMP compilation.
+
+No third-party shaders or Apple SDK files are bundled. Supply `vf64_path`
+pointing to a local checkout of
+[VF64-metal at 854e76a](https://github.com/Lulzx/VF64-metal/tree/854e76a6a9cd5aefcfdfd3c5913582fe5492ea32)
+or opt into in-memory loading with `fetch_vf64=True`. The loader checks
+SHA-256 digests of the licence and both shader files. VF64-metal is
+BSD-3-Clause and includes Berkeley SoftFloat code. Preserve their copyright,
+licence, and disclaimer notices if redistributing source or binaries.
+For local hardware tests set `XOBJECTS_VF64_PATH` to the checkout root and run
+`python -m pytest -q tests/test_context_metal.py`. The same path is used by
+the context string `ContextMetal:12,0.3`. There are no automatic downloads.

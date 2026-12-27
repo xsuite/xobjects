@@ -22,6 +22,7 @@ from .struct import Struct, Field, ThisClass
 from .ref import Ref, UnionRef
 
 from .context_cpu import ContextCpu
+from .context_metal import ContextMetal
 from .context_pyopencl import ContextPyopencl
 from .context_cupy import ContextCupy
 

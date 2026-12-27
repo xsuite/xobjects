@@ -43,8 +43,8 @@ def main():
         ],
         shared=("length",),
         body="""
-            const xo_real xp = XO_MUL(px[i], rpp[i]);
-            x[i] = XO_ADD(x[i], XO_MUL(xp, length[0]));
+            const xo_real xp = px[i] * rpp[i];
+            x[i] = x[i] + xp * length[0];
         """,
     )
     rng = np.random.default_rng(42)

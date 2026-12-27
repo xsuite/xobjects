@@ -19,7 +19,7 @@ def _register(ctx):
         ],
         shared=("coeff",),
         body="""
-            x[i] = XO_ADD(x[i], XO_MUL(p[i], coeff[0]));
+            x[i] = x[i] + p[i] * coeff[0];
             turn[i] += 1;
         """,
     )
@@ -194,3 +194,34 @@ def test_native_metal():
         ctx.gpu_fraction = fraction
         for n in (1, 257, 1024, 33):
             _step(ctx, _inputs(n))
+
+
+@pytest.mark.parametrize("threads", [0, 2])
+def test_metal_shared_header_and_blocks(tmp_path, threads):
+    ctx = xo.ContextMetal(omp_num_threads=threads, gpu_fraction=0)
+    assert not ctx.allow_cpu_fallback
+    (tmp_path / "test_map.h").write_text("""
+        #ifdef XO_CONTEXT_METAL
+        #define INLINE inline
+        #else
+        #define INLINE static inline
+        #endif
+        INLINE xo_real step(xo_real x) { return xo_sqrt(x + XO_ONE); }
+        """)
+    args = [xo.Arg(xo.Float64, pointer=True, name="x")]
+    kernel = ctx.add_metal_kernel(
+        "blocked",
+        args=args,
+        preamble='#include "test_map.h"\n',
+        include_dirs=[tmp_path],
+        cpu_block_size=64,
+        body="for (xo_int j=i; j<xo_end; j++) x[j] = step(x[j]);",
+    )
+    assert "inline xo_real step(" in kernel.metal_source
+    for n in (0, 1, 63, 64, 129):
+        x = np.arange(n, dtype=np.float64)
+        expected = np.sqrt(x + 1)
+        kernel(x=x)
+        np.testing.assert_array_equal(x, expected)
+    with pytest.raises(ValueError, match="cpu_block_size"):
+        ctx.add_metal_kernel("bad", args=args, body="", cpu_block_size=0)

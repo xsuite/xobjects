@@ -391,14 +391,23 @@ python examples/metal.py
 python examples/metal.py --fetch --threads 12 --fraction 0.3
 ```
 
-The example shows the contract for trusted C/MSL kernel bodies. Each invocation
+The example shows the contract for trusted C/MSL kernel bodies. By default, each invocation
 owns index `i` of equally sized, contiguous, non-overlapping 1D NumPy arrays.
 Read-only vectors listed in `shared` can have a different size and are visible
 in full to each invocation. Use `xo_int` for signed 64-bit integers. For real
-numbers use `xo_real` with `XO_ADD`, `XO_SUB`, `XO_MUL`, `XO_DIV`, `XO_SQRT`,
-`XO_NEG`, `XO_LE`, `XO_ZERO`, `XO_ONE`, and `XO_TWO`. Never apply native
-arithmetic operators to `xo_real` or use single-precision literals. The CPU
-uses double with contraction disabled. Metal uses integer software binary64.
+numbers use `xo_real` with `+`, `-`, `*`, `/`, `<=`, `>=`, and `xo_sqrt`.
+On CPU, `xo_real` is a double with contraction disabled. On Metal it wraps
+the binary64 bits and overloads these operations using VF64. Use the supplied
+constants `XO_ZERO`, `XO_ONE`, and `XO_TWO`, `xo_from_index` for non-negative
+integers, or binary64 parameters for other constants.
+Avoid float literals and casts to or from the representation.
+
+`preamble` accepts declarations and includes shared by the two targets.
+For Metal, the host C++ preprocessor resolves project headers from
+`include_dirs` with `XO_CONTEXT_METAL` defined. `XO_THREAD` and `XO_GLOBAL`
+select thread and device address spaces on Metal and expand to nothing
+on CPU. With `cpu_block_size` greater than one, implement the whole interval
+`[i, xo_end)` in the map body. On Metal, each thread still owns one index.
 The caller is responsible for respecting the map contract and array bounds.
 
 - `gpu_fraction=0` runs the map on CPU. With a positive fraction Metal takes
@@ -417,7 +426,7 @@ The caller is responsible for respecting the map contract and array bounds.
   A device error propagates. Discard partially updated data after an unchecked
   failure. There is no retry at lower precision.
 - `last_execution` reports the latest map or explicit adapter fallback.
-  `allow_cpu_fallback=False` rejects fallbacks reported by adapters.
+  Adapter fallbacks raise by default. Set `allow_cpu_fallback=True` to opt in.
   Ordinary CPU kernels remain available. Use a fresh context when switching
   between serial and OpenMP compilation.
 

@@ -3,6 +3,7 @@
 
 from pathlib import Path
 import re
+import subprocess
 from threading import Lock
 from time import perf_counter
 
@@ -13,39 +14,29 @@ from .context import Arg, Kernel
 from .context_cpu import ContextCpu
 from .scalar import Float64, Int64
 
-_CPU = r"""
-#include <math.h>
-typedef double xo_real;
-typedef int64_t xo_int;
-#define XO_ADD(a,b) ((a)+(b))
-#define XO_SUB(a,b) ((a)-(b))
-#define XO_MUL(a,b) ((a)*(b))
-#define XO_DIV(a,b) ((a)/(b))
-#define XO_SQRT(a) sqrt(a)
-#define XO_NEG(a) (-(a))
-#define XO_LE(a,b) ((a)<=(b))
-#define XO_ZERO 0.0
-#define XO_ONE 1.0
-#define XO_TWO 2.0
-"""
+_REAL_HEADER = Path(__file__).parent / "headers" / "metal_real.h"
 
-_METAL = r"""
-typedef ulong xo_real;
-typedef long xo_int;
-#define XO_ADD soft_add64
-#define XO_SUB soft_sub64
-#define XO_MUL soft_mul64
-#define XO_DIV soft_div64
-#define XO_SQRT soft_sqrt64
-#define XO_NEG(a) ((a) ^ 0x8000000000000000ul)
-inline bool XO_LE(ulong a, ulong b) {
-    uint flags = 0;
-    return soft_less64_status(a, b, true, true, flags);
-}
-#define XO_ZERO 0ul
-#define XO_ONE 0x3ff0000000000000ul
-#define XO_TWO 0x4000000000000000ul
-"""
+
+def _preprocess_metal(source, include_dirs):
+    # newLibraryWithSource has no filesystem include path. Resolve the
+    # project's guarded headers once, before handing the source to Metal.
+    cmd = [
+        "cc",
+        "-E",
+        "-P",
+        "-nostdinc",
+        "-undef",
+        "-x",
+        "c++",
+    ]
+    cmd.extend(f"-I{path}" for path in include_dirs)
+    return subprocess.run(
+        cmd + ["-"],
+        input=source,
+        text=True,
+        stdout=subprocess.PIPE,
+        check=True,
+    ).stdout
 
 
 class ContextMetal(ContextCpu):
@@ -69,7 +60,7 @@ class ContextMetal(ContextCpu):
         vf64_path=None,
         fetch_vf64=False,
         verify=True,
-        allow_cpu_fallback=True,
+        allow_cpu_fallback=False,
     ):
         super().__init__(omp_num_threads=omp_num_threads)
         if vf64_path is not None and fetch_vf64:
@@ -105,24 +96,56 @@ class ContextMetal(ContextCpu):
         if not self.allow_cpu_fallback:
             raise NotImplementedError(reason)
 
-    def add_metal_kernel(self, name, *, args, body, shared=()):
+    def add_metal_kernel(
+        self,
+        name,
+        *,
+        args,
+        body,
+        shared=(),
+        preamble="",
+        include_dirs=(),
+        cpu_block_size=1,
+    ):
         """Register a trusted per-index C/MSL body as context.kernels.<name>.
 
         Arguments are named xo.Arg pointers to contiguous one-dimensional
         Float64 or Int64 arrays. Each invocation may read and write only
-        its own index i, except for read-only shared argument names.
-        Use xo_real and XO_* for binary64 operations, never raw arithmetic
-        on xo_real (its storage on Metal is ulong). See the example.
+        its own index i by default, except for read-only shared arguments.
+        The optional preamble contains shared declarations and includes.
+        With cpu_block_size > 1 the body must process [i, xo_end) on CPU.
+        On Metal xo_end is always i + 1. Use xo_real for binary64.
         """
         if name in self.kernels:
             raise ValueError(f"Kernel {name!r} already registered")
-        kernel = _MetalKernel(self, name, tuple(args), body, frozenset(shared))
+        if not isinstance(cpu_block_size, int) or cpu_block_size < 1:
+            raise ValueError("cpu_block_size must be a positive integer")
+        kernel = _MetalKernel(
+            self,
+            name,
+            tuple(args),
+            body,
+            frozenset(shared),
+            preamble,
+            tuple(include_dirs),
+            cpu_block_size,
+        )
         self.kernels[name] = kernel
         return kernel
 
 
 class _MetalKernel:
-    def __init__(self, context, name, args, body, shared):
+    def __init__(
+        self,
+        context,
+        name,
+        args,
+        body,
+        shared,
+        preamble,
+        include_dirs,
+        block_size,
+    ):
         self.context = context
         self.name = name
         self.shared = shared
@@ -143,7 +166,7 @@ class _MetalKernel:
             if (
                 not isinstance(key, str)
                 or not re.fullmatch(r"[a-zA-Z_]\w*", key, re.ASCII)
-                or key in {"i", "xo_start", "xo_stop"}
+                or key in {"i", "xo_start", "xo_stop", "xo_end"}
             ):
                 raise ValueError(f"Invalid or reserved name {key!r}")
         cpu_args, metal_args = [], []
@@ -156,23 +179,38 @@ class _MetalKernel:
             decl = f"{'const ' if arg.const else ''}{kind} *{arg.name}"
             cpu_args.append(decl)
             metal_args.append(f"device {decl} [[buffer({j})]]")
-        self.metal_source = _METAL + f"""
+        scalar = _REAL_HEADER.read_text(encoding="utf8")
+        self.metal_source = f"""
+#define XO_CONTEXT_METAL 1
+{scalar}
+{preamble}
 kernel void xo_map({', '.join(metal_args)}, uint i [[thread_position_in_grid]]) {{
+    const xo_int xo_end = (xo_int)i + 1;
 {body}
 }}
 """
+        if preamble:
+            self.metal_source = _preprocess_metal(
+                self.metal_source, include_dirs
+            )
         parallel = ""
-        if context.openmp_enabled:
+        if context.openmp_enabled and block_size > 1:
+            parallel = "#pragma omp parallel for schedule(dynamic, 1)"
+        elif context.openmp_enabled:
             parallel = """
     const int64_t blocks = 16LL * omp_get_max_threads();
     int64_t chunk = (xo_stop - xo_start + blocks - 1) / blocks;
     if (chunk < 64) chunk = 64;
     #pragma omp parallel for schedule(dynamic, chunk)
 """
-        cpu_source = _CPU + f"""
+        cpu_source = f"""
+{scalar}
+{preamble}
 void xo_map_cpu(int64_t xo_start, int64_t xo_stop, {', '.join(cpu_args)}) {{
     {parallel}
-    for (int64_t i = xo_start; i < xo_stop; ++i) {{
+    for (int64_t i = xo_start; i < xo_stop; i += {block_size}) {{
+        const xo_int xo_end = i + {block_size} < xo_stop ? i + {block_size} : xo_stop;
+        (void)xo_end;
         {body}
     }}
 }}
@@ -187,6 +225,7 @@ void xo_map_cpu(int64_t xo_start, int64_t xo_stop, {', '.join(cpu_args)}) {{
         self.cpu = context.build_kernels(
             {"xo_map_cpu": desc},
             sources=[cpu_source],
+            extra_include_dirs=include_dirs,
             extra_compile_args=("-fno-fast-math", "-ffp-contract=off"),
         )["xo_map_cpu"]
 

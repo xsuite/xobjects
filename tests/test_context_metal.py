@@ -81,6 +81,23 @@ def test_context_string(monkeypatch, tmp_path):
     assert not ctx.fetch_vf64
 
 
+@pytest.mark.parametrize("context_cls", [xo.ContextCpu, xo.ContextMetal])
+def test_compilation_messages(context_cls, monkeypatch):
+    messages = []
+    monkeypatch.setattr(xo.context_cpu, "_print", messages.append)
+    ctx = context_cls(omp_num_threads=0)
+    ctx.allow_kernel_compilation = True
+    ctx.build_kernels(
+        {"noop": xo.Kernel(args=[])},
+        sources=["void noop(void) {}"],
+    )
+    name = context_cls.__name__
+    assert messages == [
+        f"Compiling {name} kernels...",
+        f"Done compiling {name} kernels.",
+    ]
+
+
 def test_control_and_arguments():
     ctx = xo.ContextMetal(omp_num_threads=0, gpu_fraction=0)
     _register(ctx)

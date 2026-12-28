@@ -4,13 +4,12 @@
 #define XO_INLINE inline
 typedef ulong xo_word;
 inline xo_word xo_bits(xo_real x) { return x.bits; }
-inline xo_real xo_value(xo_word bits) { return {bits}; }
 
-inline xo_real sqrt(xo_real x) { return {soft_sqrt64(x.bits)}; }
+inline xo_real sqrt(xo_real x) { return xo_value(soft_sqrt64(x.bits)); }
 inline xo_real fma(xo_real x, xo_real y, xo_real z) {
-    return {soft_fma64(x.bits, y.bits, z.bits)};
+    return xo_value(soft_fma64(x.bits, y.bits, z.bits));
 }
-inline xo_real fabs(xo_real x) { return {x.bits & 0x7ffffffffffffffful}; }
+inline xo_real fabs(xo_real x) { return xo_value(x.bits & 0x7ffffffffffffffful); }
 inline bool signbit(xo_real x) { return (x.bits >> 63) != 0; }
 inline bool isnan(xo_real x) { return soft_is_nan(x.bits); }
 inline bool isinf(xo_real x) { return soft_is_inf(x.bits); }
@@ -20,7 +19,7 @@ inline xo_real copysign(xo_real x, xo_real y) {
 }
 inline xo_real xo_round(xo_real x, uint mode) {
     uint flags = 0;
-    return {soft_round_to_int64_status(x.bits, mode, false, flags)};
+    return xo_value(soft_round_to_int64_status(x.bits, mode, false, flags));
 }
 inline xo_real floor(xo_real x) { return xo_round(x, soft_round_min); }
 inline xo_real ceil(xo_real x) { return xo_round(x, soft_round_max); }
@@ -31,7 +30,7 @@ inline xo_real nearbyint(xo_real x) { return rint(x); }
 
 inline xo_real remainder(xo_real x, xo_real y) {
     uint flags = 0;
-    return {soft_remainder64_status(x.bits, y.bits, flags)};
+    return xo_value(soft_remainder64_status(x.bits, y.bits, flags));
 }
 inline xo_real fmod(xo_real x, xo_real y) {
     // IEEE remainder rounds the quotient to nearest. Undo the extra unit

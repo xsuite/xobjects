@@ -398,13 +398,17 @@ in full to each invocation. Use `xo_int` for signed 64-bit integers. For real
 numbers use `xo_real` and ordinary arithmetic, comparisons, and compound
 assignments (`+=`, `-=`, `*=`, `/=`). On CPU, `xo_real` is a double with
 contraction disabled. On Metal it wraps the binary64 bits and overloads
-these operations using VF64. Use `XO_ZERO`, `XO_ONE`, `XO_TWO`,
-`xo_from_index` for non-negative integers, or binary64 parameters for
-other constants. Avoid float literals and casts to or from the representation.
+these operations using VF64. Write integer constants directly, as in
+`x[i] = 1 / (1 + x[i] * x[i])`. Signed and unsigned 32-bit and 64-bit
+integers convert to binary64 on Metal. A raw IEEE bit pattern must instead
+go through `xo_value(bits)`.
 
-Use unqualified function names, for example `x[i] += sin(phase[i])`.
-All real arguments must be `xo_real`. The second argument of `ldexp` and
-`scalbn` is an integer.
+Keep at least one operand real when dividing. For example, `x[i] / 2` halves
+a coordinate, while `1 / 2` is integer division and gives zero. Metal rounds
+floating literals to binary32 before conversion, so `xo_real` rejects them.
+Pass non-integral constants as Float64 arguments. Use unqualified maths
+functions such as `sin(phase[i])` with real arguments. The second argument
+of `ldexp` and `scalbn` is an integer.
 
 | Group | Functions available in a Metal map |
 | --- | --- |

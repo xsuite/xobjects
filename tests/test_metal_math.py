@@ -68,6 +68,28 @@ def test_operators_and_classification():
     np.testing.assert_array_equal(z, [3.5, 0.5])
 
 
+def test_integer_operands():
+    x = np.array([-4.0, -2.0, 2.0, 4.0])
+    cases = {
+        "1 / x": 1 / x,
+        "x / 2": x / 2,
+        "1 + x": 1 + x,
+        "x - 1": x - 1,
+        "2 * x": 2 * x,
+        "x < 0 ? -1 : 1": np.sign(x),
+        "z": x * 3 - 1,
+        "fma(x, 2, -1)": x * 2 - 1,
+        "9007199254740995ul": np.full_like(x, 2**53 + 4),
+        "(-9223372036854775807l - 1l)": np.full_like(x, -(2**63)),
+        "18446744073709551615ul": np.full_like(x, float(2**64)),
+    }
+    out = _evaluate(x, 0.0, cases, "xo_real z = 0; z += x; z *= 3; z -= 1;")
+    for result, (expr, expected) in zip(out, cases.items()):
+        np.testing.assert_array_equal(
+            result.view("u8"), expected.view("u8"), err_msg=expr
+        )
+
+
 def test_basic_math():
     x = np.array([-5.5, -3.0, -2.5, -0.5, -0.0, 0.0, 0.5, 1.5, 2.5, 5.5])
     y = np.full_like(x, 2.0)

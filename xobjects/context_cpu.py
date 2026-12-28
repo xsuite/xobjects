@@ -521,7 +521,7 @@ class ContextCpu(XContext):
         ffi_interface.cdef(cdefs)
 
         if self._compile_kernels_info:
-            _print("Compiling ContextCpu kernels...")
+            _print(f"Compiling {type(self).__name__} kernels...")
 
         for pyname, kernel in kernel_descriptions.items():
             # check if kernel not already declared
@@ -606,7 +606,7 @@ class ContextCpu(XContext):
                 target=so_file, verbose=self._cffi_verbose
             )
             if self._compile_kernels_info:
-                _print("Done compiling ContextCpu kernels.")
+                _print(f"Done compiling {type(self).__name__} kernels.")
             return Path(output_file)
         finally:
             # Clean temp files (the generated source has the language's extension).

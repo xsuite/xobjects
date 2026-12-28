@@ -373,3 +373,100 @@ cpu_item.move(_buffer=xo.context_default.new_buffer())
 Objects with references have stricter rules because references are buffer-local.
 When using `Ref` or `UnionRef`, keep the referencing object and the referenced
 object in the same buffer.
+
+## Experimental ContextMetal on Apple Silicon
+
+`ContextMetal` extends `ContextCpu`. Buffers remain NumPy-backed. Ordinary
+Xobjects C kernels and FFTs run on the CPU. Only an explicitly registered
+`add_metal_kernel` map can use the GPU. There is no C-to-Metal translator.
+An Xtrack installation needs its own adapter to offload tracking.
+
+Run the standalone example from the Xobjects checkout. The first command
+requires only the usual CPU build environment. The second requires native
+arm64 Python, macOS with Xcode command line tools, a Metal device, and a
+working OpenMP compiler. Use `--threads 0` for a serial CPU worker.
+
+```sh
+python examples/metal.py
+python examples/metal.py --fetch --threads 12 --fraction 0.3
+```
+
+The example shows the contract for trusted C/MSL kernel bodies. By default, each invocation
+owns index `i` of equally sized, contiguous, non-overlapping 1D NumPy arrays.
+Read-only vectors listed in `shared` can have a different size and are visible
+in full to each invocation. Use `xo_int` for signed 64-bit integers. For real
+numbers use `xo_real` and ordinary arithmetic, comparisons, and compound
+assignments (`+=`, `-=`, `*=`, `/=`). On CPU, `xo_real` is a double with
+contraction disabled. On Metal it wraps the binary64 bits and overloads
+these operations using VF64. Write integer constants directly, as in
+`x[i] = 1 / (1 + x[i] * x[i])`. Signed and unsigned 32-bit and 64-bit
+integers convert to binary64 on Metal. A raw IEEE bit pattern must instead
+go through `xo_value(bits)`.
+
+Keep at least one operand real when dividing. For example, `x[i] / 2` halves
+a coordinate, while `1 / 2` is integer division and gives zero. Metal rounds
+floating literals to binary32 before conversion, so `xo_real` rejects them.
+For a fixed decimal use `XO_CONST(0.1)` or `XO_CONST(-2.5e-6)`. The host
+preprocessor expands includes and macros first, then converts the marked
+decimal to its binary64 bits before Metal sees it. The CPU uses the original
+C literal. Supply one unsuffixed decimal, with an optional sign. Write
+`XO_CONST(0.1) * x`, not `XO_CONST(0.1 * x)`. Pass values that vary between
+calls as Float64 arguments. Use unqualified maths
+functions such as `sin(phase[i])` with real arguments. The second argument
+of `ldexp` and `scalbn` is an integer.
+
+| Group | Functions available in a Metal map |
+| --- | --- |
+| Arithmetic | `sqrt`, `fma`, `fabs`, `copysign`, `fmin`, `fmax`, `hypot`, `fmod`, `remainder`, `ldexp`, `scalbn` |
+| Tests and rounding | `isfinite`, `isinf`, `isnan`, `signbit`, `ceil`, `floor`, `round`, `trunc`, `rint`, `nearbyint` |
+| Trigonometry | `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2` |
+| Powers and logarithms | `pow`, `exp`, `exp2`, `expm1`, `log`, `log2`, `log10`, `log1p` |
+| Hyperbolic and error functions | `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `erf`, `erfc` |
+
+Both halves of a map evaluate the same transcendental approximations from
+[the maths headers](xobjects/headers/metal/). Metal uses overloads. The
+generated C code redirects these names only within the map and its preamble.
+Ordinary CPU kernels continue to use the platform maths library. The shared
+functions assume round-to-nearest, ties-to-even. They do not promise correct
+rounding, identical results to the platform library, or support for `errno`
+and floating-point exceptions. Domain errors can produce different NaN bits
+on the two devices, which the strict verifier will report.
+
+`preamble` accepts declarations and includes shared by the two targets.
+For Metal, the host C++ preprocessor resolves project headers from
+`include_dirs` with `XO_CONTEXT_METAL` defined. `XO_THREAD` and `XO_GLOBAL`
+select thread and device address spaces on Metal and expand to nothing
+on CPU. With `cpu_block_size` greater than one, implement the whole interval
+`[i, xo_end)` in the map body. On Metal, each thread still owns one index.
+The caller is responsible for respecting the map contract and array bounds.
+
+- `gpu_fraction=0` runs the map on CPU. With a positive fraction Metal takes
+  a prefix, the CPU takes the suffix, and the call waits for completion.
+  `1` assigns the entire map to Metal. The bridge copies arrays to reusable
+  shared Metal buffers and copies outputs back on every invocation.
+- `gpu_fraction="auto"` estimates the split from separate full-size CPU and
+  GPU timings, including GPU staging. It caches the latest problem size,
+  thread count, and shared parameter values. It cannot predict contention
+  or data-dependent costs. Compare explicit fractions on your own workload.
+- By default `verify=True` recomputes every GPU result on the CPU and checks
+  all bits, including signed zeros and NaN payloads, before updating outputs.
+  A mismatch raises `ArithmeticError`. This is a correctness mode. For timings
+  `verify="once"` checks each split on first use and after size, thread count,
+  or shared parameter changes. Later inputs may differ and are unchecked.
+  A device error propagates. Discard partially updated data after an unchecked
+  failure. There is no retry at lower precision.
+- `last_execution` reports the latest map or explicit adapter fallback.
+  Adapter fallbacks raise by default. Set `allow_cpu_fallback=True` to opt in.
+  Ordinary CPU kernels remain available. Use a fresh context when switching
+  between serial and OpenMP compilation.
+
+No third-party shaders or Apple SDK files are bundled. Supply `vf64_path`
+pointing to a local checkout of
+[VF64-metal at 854e76a](https://github.com/Lulzx/VF64-metal/tree/854e76a6a9cd5aefcfdfd3c5913582fe5492ea32)
+or opt into in-memory loading with `fetch_vf64=True`. The loader checks
+SHA-256 digests of the licence and both shader files. VF64-metal is
+BSD-3-Clause and includes Berkeley SoftFloat code. Preserve their copyright,
+licence, and disclaimer notices if redistributing source or binaries.
+For local hardware tests set `XOBJECTS_VF64_PATH` to the checkout root and run
+`python -m pytest -q tests/test_context_metal.py tests/test_metal_math.py`. The same path is used by
+the context string `ContextMetal:12,0.3`. There are no automatic downloads.

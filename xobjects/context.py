@@ -735,6 +735,16 @@ def get_context_from_string(ctxstr):
             return xo.ContextCpu(omp_num_threads="auto")
         else:
             return xo.ContextCpu(omp_num_threads=int(option[0]))
+    elif ctxtype == "ContextMetal":
+        if len(option) > 2:
+            raise ValueError("Expected ContextMetal:threads,gpu_fraction")
+        threads = option[0] if option else "auto"
+        fraction = option[1] if len(option) == 2 else "auto"
+        return xo.ContextMetal(
+            omp_num_threads="auto" if threads == "auto" else int(threads),
+            gpu_fraction="auto" if fraction == "auto" else float(fraction),
+            vf64_path=os.environ.get("XOBJECTS_VF64_PATH"),
+        )
     elif ctxtype == "ContextCupy":
         if len(option) == 0:
             return xo.ContextCupy()
@@ -788,6 +798,7 @@ def get_user_context():
        ContextCpu:2         -> ContextCpu(omp_num_threads=2)
        ContextCpu:auto      -> ContextCpu(omp_num_threads='auto')
        ContextCupy:0        -> ContextCupy(device=0)
+       ContextMetal:12,0.3  -> 12 CPU threads, 30% Metal (XOBJECTS_VF64_PATH)
     """
     import os
 

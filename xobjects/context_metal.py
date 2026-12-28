@@ -3,6 +3,7 @@
 
 from pathlib import Path
 import re
+import struct
 import subprocess
 from threading import Lock
 from time import perf_counter
@@ -15,6 +16,37 @@ from .context_cpu import ContextCpu
 from .scalar import Float64, Int64
 
 _HEADER_DIR = Path(__file__).resolve().parent / "headers"
+
+
+# Only expand markers produced by XO_CONST, after macro expansion. Never
+# rewrite unmarked literals, integer indices or arbitrary C expressions.
+_LITERAL = re.compile(r'\bxo_binary64_literal\s*\(\s*"([^"]*)"\s*\)')
+_DECIMAL = re.compile(
+    r"([+-]?)\s*((?:[0-9]+\.[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
+    r"|[0-9]+[eE][+-]?[0-9]+|0|[1-9][0-9]*)"
+)
+
+
+def _binary64_literal(match):
+    token = match[1]
+    number = _DECIMAL.fullmatch(token)
+    if number is None:
+        raise ValueError(
+            f"Expected one unsuffixed decimal in XO_CONST({token})"
+        )
+    sign, digits = number.groups()
+    if digits.isdigit():
+        # Match C integer semantics, including the sign of -0.
+        integer = int(sign + digits)
+        if abs(integer) >= 2**63:
+            raise ValueError(f"Use an exponent for large XO_CONST({token})")
+        value = float(integer)
+    else:
+        value = float(sign + digits)
+    if not np.isfinite(value):
+        raise ValueError(f"Overflow in XO_CONST({token})")
+    bits = struct.unpack(">Q", struct.pack(">d", value))[0]
+    return f"xo_value(0x{bits:016x}ul)"
 
 
 def _preprocess_metal(source, include_dirs):
@@ -30,13 +62,14 @@ def _preprocess_metal(source, include_dirs):
         "c++",
     ]
     cmd.extend(f"-I{path}" for path in include_dirs)
-    return subprocess.run(
+    expanded = subprocess.run(
         cmd + ["-"],
         input=source,
         text=True,
         stdout=subprocess.PIPE,
         check=True,
     ).stdout
+    return _LITERAL.sub(_binary64_literal, expanded)
 
 
 class ContextMetal(ContextCpu):

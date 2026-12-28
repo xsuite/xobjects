@@ -192,3 +192,26 @@ def test_domains_and_limits():
     out = _evaluate(x, 0.5, [f"{p} ? XO_ONE : XO_ZERO" for p in cases])
     for result, expected in zip(out, cases.values()):
         np.testing.assert_array_equal(result, expected)
+
+
+def test_binary64_constants():
+    # Compare against binary64 values, including the sign of negative zero.
+    cases = {
+        "XO_CONST(0.1)": 0.1,
+        "XO_CONST(- 2.5e-6)": -2.5e-6,
+        "XO_CONST(.125)": 0.125,
+        "XO_CONST(1E+4)": 1e4,
+        "XO_CONST(-0.0)": -0.0,
+        "XO_CONST(5e-324)": 5e-324,
+        "XO_CONST(1.0000000000000002)": 1.0000000000000002,
+        "XO_CONST(1) / 2": 0.5,
+    }
+    out = _evaluate([1.0], 0.0, cases)
+    for result, expected in zip(out, cases.values()):
+        assert result.view("u8")[0] == np.float64(expected).view("u8")
+
+
+@pytest.mark.parametrize("token", ["0.1f", "1 + 2", "x", "010", "1e500"])
+def test_invalid_binary64_constant(token):
+    with pytest.raises(ValueError, match="XO_CONST"):
+        _evaluate([1.0], 0.0, [f"XO_CONST({token})"])

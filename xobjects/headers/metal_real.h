@@ -3,6 +3,10 @@
 #define XO_METAL_REAL_H
 
 #ifdef XO_CONTEXT_METAL
+// Preserve the spelling until the host has expanded included headers.
+// The extra macro level expands named constants before stringification.
+#define XO_CONST(x) XO_STRINGIFY_REAL(x)
+#define XO_STRINGIFY_REAL(x) xo_binary64_literal(#x)
 typedef long xo_int;
 
 // Use integer literals directly in shared expressions. Convert the magnitude
@@ -81,6 +85,7 @@ XO_COMPOUND(device, /)
 inline xo_real xo_from_index(ulong n) { return n; }
 #else
 #include <math.h>
+#define XO_CONST(x) ((double)(x))
 typedef double xo_real;
 typedef int64_t xo_int;
 #define XO_THREAD

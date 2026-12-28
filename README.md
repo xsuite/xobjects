@@ -406,7 +406,12 @@ go through `xo_value(bits)`.
 Keep at least one operand real when dividing. For example, `x[i] / 2` halves
 a coordinate, while `1 / 2` is integer division and gives zero. Metal rounds
 floating literals to binary32 before conversion, so `xo_real` rejects them.
-Pass non-integral constants as Float64 arguments. Use unqualified maths
+For a fixed decimal use `XO_CONST(0.1)` or `XO_CONST(-2.5e-6)`. The host
+preprocessor expands includes and macros first, then converts the marked
+decimal to its binary64 bits before Metal sees it. The CPU uses the original
+C literal. Supply one unsuffixed decimal, with an optional sign. Write
+`XO_CONST(0.1) * x`, not `XO_CONST(0.1 * x)`. Pass values that vary between
+calls as Float64 arguments. Use unqualified maths
 functions such as `sin(phase[i])` with real arguments. The second argument
 of `ldexp` and `scalbn` is an integer.
 

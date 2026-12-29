@@ -323,3 +323,30 @@ def test_array_custom_strides(test_context):
     for i0, i1, i2 in np.ndindex(2, 3, 4):
         assert a_xo[i0, i1, i2] == j
         j += 1
+
+
+@pytest.mark.parametrize(
+    "array_type, shape",
+    [
+        (xo.Float64[6], (6,)),
+        (xo.Float64[2, 3], (2, 3)),
+        (xo.Int16[:, :], (2, 3)),
+        (xo.Float32[2, :, 2], (2, 3, 2)),
+    ],
+)
+def test_numpy_reductions(array_type, shape):
+    values = np.arange(1, np.prod(shape) + 1).reshape(shape)
+    array = array_type(values, _context=xo.ContextCpu())
+
+    assert np.sum(array) == values.sum()
+    assert np.mean(array) == values.mean()
+    np.testing.assert_array_equal(np.add.reduce(array), values.sum(axis=0))
+    np.testing.assert_array_equal(
+        np.sum(array, axis=-1, keepdims=True),
+        values.sum(axis=-1, keepdims=True),
+    )
+
+
+def test_numpy_reduction_empty_axis():
+    array = xo.Int32[:, :](2, 0, _context=xo.ContextCpu())
+    np.testing.assert_array_equal(np.sum(array, axis=1), [0, 0])

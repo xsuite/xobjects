@@ -635,6 +635,26 @@ class Array(metaclass=MetaArray):
     def __len__(self):
         return np.prod(self._shape)
 
+    @property
+    def __array__(self):
+        # NumPy's sequence fallback reads only [i, 0, ...] for reductions.
+        # Expose the ndarray protocol only for multidimensional CPU scalars.
+        if (
+            len(self._shape) < 2
+            or not is_scalar(self._itemtype)
+            or self._buffer.context.nplike_lib is not np
+        ):
+            raise AttributeError("__array__")
+
+        view = np.ndarray(
+            shape=self._shape,
+            dtype=self._itemtype._dtype,
+            buffer=self._buffer.buffer,
+            offset=self._offset + self._data_offset,
+            strides=self._strides,
+        )
+        return view.__array__
+
     def to_nplike(self):
         shape = self._shape
         cshape = [shape[ii] for ii in self._order]
